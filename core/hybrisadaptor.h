@@ -1,6 +1,8 @@
 /****************************************************************************
 **
-** Copyright (C) 2013 Jolla Ltd
+** Copyright (c) 2013 Jolla Ltd.
+** Copyright (c) 2025 Jollyboys Ltd.
+** Copyright (c) 2026 Jolla Mobile Ltd
 **
 **
 ** $QT_BEGIN_LICENSE:LGPL$
@@ -17,24 +19,21 @@
 **
 ****************************************************************************/
 
-#ifndef HybrisAdaptor_H
-#define HybrisAdaptor_H
+#ifndef HYBRISADAPTOR_H
+#define HYBRISADAPTOR_H
 
 #include <QObject>
 #include <QThread>
 #include <QTimer>
 #include <QFile>
 #include <QSocketNotifier>
+#include <QSet>
 
 #include "deviceadaptor.h"
 
-#ifdef USE_BINDER
-#include <gbinder.h>
-#include "hybrisbindertypes.h"
-#else
-#include <hardware/sensors.h>
+#include "hybrisbackend.h"
+
 #include <pthread.h>
-#endif
 
 /* Older devices probably have old android hal and thus do
  * not define sensor all sensor types that have been added
@@ -48,11 +47,8 @@
 #ifndef SENSOR_TYPE_ACCELEROMETER
 #define SENSOR_TYPE_ACCELEROMETER                    (1)
 #endif
-#ifndef SENSOR_TYPE_GEOMAGNETIC_FIELD
-#define SENSOR_TYPE_GEOMAGNETIC_FIELD                (2) // alias for SENSOR_TYPE_MAGNETIC_FIELD
-#endif
 #ifndef SENSOR_TYPE_MAGNETIC_FIELD
-#define SENSOR_TYPE_MAGNETIC_FIELD                   (2) // alias for SENSOR_TYPE_GEOMAGNETIC_FIELD
+#define SENSOR_TYPE_MAGNETIC_FIELD                   (2)
 #endif
 #ifndef SENSOR_TYPE_ORIENTATION
 #define SENSOR_TYPE_ORIENTATION                      (3)
@@ -126,6 +122,62 @@
 #ifndef SENSOR_TYPE_WRIST_TILT_GESTURE
 #define SENSOR_TYPE_WRIST_TILT_GESTURE              (26)
 #endif
+#ifndef SENSOR_TYPE_DEVICE_ORIENTATION
+#define SENSOR_TYPE_DEVICE_ORIENTATION              (27)
+#endif
+#ifndef SENSOR_TYPE_POSE_6DOF
+#define SENSOR_TYPE_POSE_6DOF                       (28)
+#endif
+#ifndef SENSOR_TYPE_STATIONARY_DETECT
+#define SENSOR_TYPE_STATIONARY_DETECT               (29)
+#endif
+#ifndef SENSOR_TYPE_MOTION_DETECT
+#define SENSOR_TYPE_MOTION_DETECT                   (30)
+#endif
+#ifndef SENSOR_TYPE_HEART_BEAT
+#define SENSOR_TYPE_HEART_BEAT                      (31)
+#endif
+#ifndef SENSOR_TYPE_DYNAMIC_SENSOR_META
+#define SENSOR_TYPE_DYNAMIC_SENSOR_META             (32)
+#endif
+#ifndef SENSOR_TYPE_ADDITIONAL_INFO
+#define SENSOR_TYPE_ADDITIONAL_INFO                 (33)
+#endif
+#ifndef SENSOR_TYPE_LOW_LATENCY_OFFBODY_DETECT
+#define SENSOR_TYPE_LOW_LATENCY_OFFBODY_DETECT      (34)
+#endif
+#ifndef SENSOR_TYPE_ACCELEROMETER_UNCALIBRATED
+#define SENSOR_TYPE_ACCELEROMETER_UNCALIBRATED      (35)
+#endif
+#ifndef SENSOR_TYPE_HINGE_ANGLE
+#define SENSOR_TYPE_HINGE_ANGLE                     (36)
+#endif
+#ifndef SENSOR_TYPE_HEAD_TRACKER
+#define SENSOR_TYPE_HEAD_TRACKER                    (37)
+#endif
+#ifndef SENSOR_TYPE_ACCELEROMETER_LIMITED_AXES
+#define SENSOR_TYPE_ACCELEROMETER_LIMITED_AXES      (38)
+#endif
+#ifndef SENSOR_TYPE_GYROSCOPE_LIMITED_AXES
+#define SENSOR_TYPE_GYROSCOPE_LIMITED_AXES          (39)
+#endif
+#ifndef SENSOR_TYPE_ACCELEROMETER_LIMITED_AXES_UNCALIBRATED
+#define SENSOR_TYPE_ACCELEROMETER_LIMITED_AXES_UNCALIBRATED (40)
+#endif
+#ifndef SENSOR_TYPE_GYROSCOPE_LIMITED_AXES_UNCALIBRATED
+#define SENSOR_TYPE_GYROSCOPE_LIMITED_AXES_UNCALIBRATED (41)
+#endif
+#ifndef SENSOR_TYPE_HEADING
+#define SENSOR_TYPE_HEADING                         (42)
+#endif
+#ifndef SENSOR_TYPE_DEVICE_PRIVATE_BASE
+#define SENSOR_TYPE_DEVICE_PRIVATE_BASE             (65536)
+#endif
+
+/* Legacy aliases */
+#ifndef SENSOR_TYPE_GEOMAGNETIC_FIELD
+#define SENSOR_TYPE_GEOMAGNETIC_FIELD               SENSOR_TYPE_MAGNETIC_FIELD
+#endif
 
 #define GRAVITY_RECIPROCAL_THOUSANDS 101.971621298
 #define RADIANS_TO_DEGREESECONDS 57295.7795
@@ -184,60 +236,22 @@ public:
     void registerAdaptor (HybrisAdaptor * adaptor);
     void processSample   (const sensors_event_t& data);
 
+    int queueEvents(const sensors_event_t *buffer, int numEvents);
+    bool typeRequiresWakeup(int type);
+
 private:
     // fields
-    bool                          m_initialized;
     QMultiMap <int, HybrisAdaptor *>   m_registeredAdaptors; // type -> obj
 
-#ifdef USE_BINDER
-    // Binder backend
-    GBinderClient                *m_client;
-    gulong                        m_deathId;
-    gulong                        m_pollTransactId;
-    GBinderRemoteObject          *m_remote;
-    GBinderServiceManager        *m_serviceManager;
-    SENSOR_INTERFACE              m_sensorInterfaceEnum;
-    GBinderLocalObject           *m_sensorCallback;
-    GBinderFmq                   *m_eventQueue;
-    GBinderFmq                   *m_wakeLockQueue;
-    struct sensor_t              *m_sensorArray;   // [m_sensorCount]
-#else
-    // HAL backend
-    struct sensors_module_t      *m_halModule;
-#ifdef SENSORS_DEVICE_API_VERSION_1_0
-    sensors_poll_device_1_t      *m_halDevice;
-#else
-    struct sensors_poll_device_t *m_halDevice;
-#endif
-    const struct sensor_t        *m_sensorArray;   // [m_sensorCount]
-#endif
+    HybrisBackend                *m_backend;
     pthread_t                     m_eventReaderTid;
-    int                           m_sensorCount;
     HybrisSensorState            *m_sensorState;   // [m_sensorCount]
     QMap <int, int>               m_indexOfType;   // type   -> index
     QMap <int, int>               m_indexOfHandle; // handle -> index
     int                           m_eventPipeReadFd;
     int                           m_eventPipeWriteFd;
     QSocketNotifier              *m_eventPipeNotifier;
-
-#ifdef USE_BINDER
-    static GBinderLocalReply *sensorCallbackHandler(
-        GBinderLocalObject* obj,
-        GBinderRemoteRequest* req,
-        guint code,
-        guint flags,
-        int* status,
-        void* user_data);
-    void getSensorList();
-    void startConnect();
-    void finishConnect();
-    static void binderDied(GBinderRemoteObject *, void *user_data);
-    void pollEvents();
-    static void pollEventsCallback(
-        GBinderClient* /*client*/, GBinderRemoteReply* reply,
-        int status, void* userData);
-    bool typeRequiresWakeup(int type);
-#endif
+    QSet<int>                     m_doubleStopReaderQuirkSensorTypes;
 
     friend class HybrisAdaptorReader;
 
@@ -247,7 +261,6 @@ private:
     void initEventPipe();
     void cleanupEventPipe();
     void eventPipeWakeup(int fd);
-    int queueEvents(const sensors_event_t *buffer, int numEvents);
     int processEvents(const sensors_event_t *buffer, int numEvents);
 };
 
@@ -297,4 +310,4 @@ private:
     int           m_sensorType;
 };
 
-#endif // HybrisAdaptor_H
+#endif // HYBRISADAPTOR_H
